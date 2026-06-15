@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>HAUNTED HOUSE</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Creepster&family=Fredoka+One&display=swap');
+  * { margin:0; padding:0; box-sizing:border-box; user-select:none; touch-action:none; }
+  body {
+    background:#000;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    height:100vh;
+    overflow:hidden;
+    font-family:'Creepster', cursive;
+  }
+  #hud {
+    width:100%; max-width:480px;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:6px 14px;
+    background:#0a0010;
+    border-bottom:1px solid #330066;
+    flex-shrink:0;
+  }
+  .hud-txt { font-size:clamp(14px,4vw,20px); color:#cc88ff; }
+  .hud-txt span { color:#ffdd00; }
+  #gameCanvas {
+    display:block;
+    width:100%; max-width:480px;
+    flex:1;
+    touch-action:none;
+  }
+  #controls {
+    width:100%; max-width:480px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:8px 16px;
+    background:#0a0010;
+    border-top:1px solid #330066;
+    flex-shrink:0;
+    gap:10px;
+  }
+  .move-btns { display:flex; gap:10px; }
+  .ctrl-btn {
+    width:72px; height:72px;
+    background:#0d0020;
+    border:2px solid #44006688;
+    border-radius:12px;
+    color:#cc88ff;
+    font-size:26px;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .ctrl-btn:active, .ctrl-btn.pressed {
+    background:#220044;
+    border-color:#cc88ff;
+    box-shadow:0 0 15px #cc88ff55;
+  }
+  .jump-btn {
+    width:88px; height:88px;
+    border-radius:50%;
+    background:#0d0020;
+    border:2px solid #66003388;
+    color:#ff88cc;
+    font-size:30px;
+    box-shadow:0 0 10px #66003333;
+  }
+  .jump-btn:active, .jump-btn.pressed {
+    background:#220011;
+    border-color:#ff88cc;
+    box-shadow:0 0 25px #ff88cc66;
+  }
+  #overlay {
+    position:fixed; inset:0;
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at center, #0d0020, #000);
+    gap:14px; z-index:10;
+  }
+  #overlay h1 {
+    font-size:clamp(24px,7vw,40px);
+    color:#cc88ff;
+    text-shadow:0 0 20px #cc88ff, 0 0 40px #66004488;
+    text-align:center; line-height:1.3;
+  }
+  #overlay p { font-size:clamp(11px,3vw,15px); color:#ffffff55; text-align:center; line-height:1.9; }
+  #overlay .big { font-size:clamp(16px,5vw,26px); color:#ffdd00; text-shadow:0 0 15px #ffdd00; }
+  .start-btn {
+    font-family:'Creepster',cursive;
+    font-size:20px; padding:12px 36px;
+    background:transparent;
+    border:2px solid #cc88ff;
+    color:#cc88ff; cursor:pointer;
+    box-shadow:0 0 20px #cc88ff44;
+    border-radius:4px;
+    letter-spacing:2px;
+  }
+  .start-btn:active { background:#cc88ff22; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="hud-txt">👻 <span id="scoreT">0</span></div>
+  <div class="hud-txt">LEVEL <span id="levelT">1</span></div>
+  <div class="hud-txt">❤ <span id="livesT">3</span></div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="controls">
+  <div class="move-btns">
+    <div class="ctrl-btn" id="btnL">◀</div>
+    <div class="ctrl-btn" id="btnR">▶</div>
+  </div>
+  <div class="ctrl-btn jump-btn" id="btnJ">↑</div>
+</div>
+
+<div id="overlay">
+  <div style="font-size:64px;filter:drop-shadow(0 0 20px #cc88ff)">👻</div>
+  <h1>HAUNTED<br>HOUSE</h1>
+  <p>COLLECT SOULS ✨ — AVOID GHOSTS 👻<br>REACH THE EXIT 🚪 TO ESCAPE!</p>
+  <button class="start-btn" onclick="startGame()">ENTER IF YOU DARE</button>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+
+let W, H;
+let player, platforms, ghosts, souls, particles, floatingTexts;
+let score, lives, level, gameRunning;
+let keys, raf, frameCount;
+let cameraX, exitDoor;
+let audioCtx;
+let levelWidth;
+
+function resize() {
+  W = Math.min(window.innerWidth, 480);
+  H = canvas.height = canvas.offsetHeight || (window.innerHeight - 130);
+  canvas.width = W;
+}
+
+// ── audio ────────────────────────────────────────
+function ac() { if(!audioCtx) audioCtx=new(window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
+function playCollect() {
+  try {
+    const a=ac();
+    [523,659,784].forEach((f,i)=>{
+      const o=a.createOscillator(),g=a.createGain();
+      o.type='sine'; o.frequency.value=f;
+      g.gain.setValueAtTime(0.2,a.currentTime+i*0.06);
+      g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+i*0.06+0.12);
+      o.connect(g); g.connect(a.destination);
+      o.start(a.currentTime+i*0.06); o.stop(a.currentTime+i*0.06+0.14);
+    });
+  } catch(e){}
+}
+function playHurt() {
+  try {
+    const a=ac(),o=a.createOscillator(),g=a.createGain();
+    o.type='sawtooth'; o.frequency.setValueAtTime(300,a.currentTime); o.frequency.exponentialRampToValueAtTime(80,a.currentTime+0.3);
+    g.gain.setValueAtTime(0.4,a.currentTime); g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+0.3);
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime+0.3);
+  } catch(e){}
+}
+function playExit() {
+  try {
+    const a=ac();
+    [261,329,392,523,659].forEach((f,i)=>{
+      const o=a.createOscillator(),g=a.createGain();
+      o.type='sine'; o.frequency.value=f;
+      g.gain.setValueAtTime(0.25,a.currentTime+i*0.1);
+      g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+i*0.1+0.18);
+      o.connect(g); g.connect(a.destination);
+      o.start(a.currentTime+i*0.1); o.stop(a.currentTime+i*0.1+0.2);
+    });
+  } catch(e){}
+}
+
+// ── level generator ──────────────────────────────
+function generateLevel(lvl) {
+  levelWidth = W * (3 + lvl * 0.5);
+  platforms = [];
+  ghosts = [];
+  souls = [];
+
+  const groundY = H * 0.88;
+  const ph = H * 0.04;
+  const pw_base = W * 0.25;
+
+  // Ground segments
+  platforms.push({x:0, y:groundY, w:W*0.4, h:ph, type:'ground'});
+
+  let x = W * 0.5;
+  while(x < levelWidth - W*0.3) {
+    const pw = pw_base * (0.6 + Math.random()*0.8);
+    const py = groundY - H*(0.15 + Math.random()*0.35);
+    platforms.push({x, y:py, w:pw, h:ph, type:'platform'});
+
+    // Add soul on platform
+    if(Math.random()<0.7) {
+      souls.push({x:x+pw*0.5, y:py-H*0.07, collected:false, bob:Math.random()*Math.PI*2});
+    }
+
+    // Ghost patrol
+    if(Math.random()<0.5+lvl*0.1) {
+      ghosts.push({
+        x:x+pw*0.2, y:py-H*0.12,
+        vx:(Math.random()<0.5?-1:1)*(1.2+lvl*0.3),
+        vy:0, w:W*0.06, h:W*0.07,
+        minX:x, maxX:x+pw,
+        bob:Math.random()*Math.PI*2,
+        type: Math.random()<0.3?'fast':'normal'
+      });
+    }
+
+    x += pw + W*(0.1 + Math.random()*0.15);
+  }
+
+  // Final ground + exit
+  platforms.push({x:levelWidth-W*0.35, y:groundY, w:W*0.35, h:ph, type:'ground'});
+  exitDoor = {x:levelWidth-W*0.2, y:groundY-H*0.18, w:W*0.07, h:H*0.18};
+
+  // Floating ghosts
+  for(let i=0;i<2+lvl;i++) {
+    const fx = W*0.5 + Math.random()*(levelWidth-W);
+    ghosts.push({
+      x:fx, y:H*(0.2+Math.random()*0.4),
+      vx:(Math.random()<0.5?-1:1)*(1+lvl*0.2),
+      vy:(Math.random()<0.5?-1:1)*0.8,
+      w:W*0.065, h:W*0.075,
+      minX:fx-W*0.3, maxX:fx+W*0.3,
+      minY:H*0.1, maxY:H*0.6,
+      bob:Math.random()*Math.PI*2,
+      type:'floating'
+    });
+  }
+}
+
+function initGame() {
+  resize();
+  score=0; lives=3; level=1;
+  gameRunning=true;
+  particles=[]; floatingTexts=[];
+  keys={left:false,right:false,jump:false};
+  generateLevel(1);
+  spawnPlayer();
+  updateHUD();
+}
+
+function spawnPlayer() {
+  cameraX=0;
+  player={
+    x:W*0.15, y:H*0.5,
+    vx:0, vy:0,
+    w:W*0.055, h:W*0.075,
+    onGround:false,
+    jumps:0, maxJumps:2,
+    invincible:0,
+    frame:0, frameTimer:0,
+    dead:false
+  };
+}
+
+function startGame() {
+  overlay.style.display='none';
+  initGame();
+  cancelAnimationFrame(raf);
+  raf=requestAnimationFrame(loop);
+}
+
+function updateHUD() {
+  document.getElementById('scoreT').textContent=score;
+  document.getElementById('levelT').textContent=level;
+  document.getElementById('livesT').textContent=lives;
+}
+
+// ── update ───────────────────────────────────────
+function update() {
+  frameCount++;
+
+  // Player movement
+  const spd = W*0.006;
+  if(keys.left)  { player.vx=-spd; }
+  else if(keys.right) { player.vx=spd; }
+  else player.vx*=0.75;
+
+  // Gravity
+  player.vy+=0.55;
+  player.x+=player.vx;
+  player.y+=player.vy;
+
+  // Camera
+  cameraX=Math.max(0, Math.min(levelWidth-W, player.x-W*0.35));
+
+  // Platform collisions
+  player.onGround=false;
+  platforms.forEach(p=>{
+    const px=p.x-cameraX;
+    if(player.x+player.w*0.4>px && player.x-player.w*0.4<px+p.w) {
+      // Land on top
+      if(player.vy>=0 && player.y+player.h*0.5>p.y && player.y+player.h*0.5<p.y+p.h+player.vy+2) {
+        player.y=p.y-player.h*0.5;
+        player.vy=0;
+        player.onGround=true;
+        player.jumps=0;
+      }
+      // Hit from below
+      if(player.vy<0 && player.y-player.h*0.5<p.y+p.h && player.y-player.h*0.5>p.y+p.h+player.vy-2) {
+        player.vy=1;
+      }
+    }
+  });
+
+  // Walls
+  if(player.x<player.w/2) { player.x=player.w/2; player.vx=0; }
+  if(player.x>levelWidth-player.w/2) { player.x=levelWidth-player.w/2; player.vx=0; }
+
+  // Fall death
+  if(player.y>H+50) {
+    loseLife();
+    return;
+  }
+
+  if(player.invincible>0) player.invincible--;
+  player.frameTimer++; if(player.frameTimer>=8){player.frame=1-player.frame;player.frameTimer=0;}
+
+  // Souls
+  souls.forEach(s=>{
+    if(s.collected) return;
+    const sx=s.x-cameraX;
+    s.bob+=0.06;
+    const dy=Math.abs(player.y-(s.y+Math.sin(s.bob)*5));
+    const dx=Math.abs((player.x-cameraX)-sx);
+    if(dx<player.w*0.8 && dy<player.h*0.8) {
+      s.collected=true;
+      score+=10;
+      playCollect();
+      spawnText(sx, s.y-10, '+10 ✨', '#ffdd00');
+      spawnParticles(sx, s.y, '#ffdd00', 8);
+      updateHUD();
+    }
+  });
+
+  // Ghosts
+  if(player.invincible<=0) {
+    ghosts.forEach(g=>{
+      g.bob+=0.05;
+      if(g.type==='floating') {
+        g.x+=g.vx;
+        g.y+=g.vy;
+        if(g.x<g.minX||g.x>g.maxX) g.vx*=-1;
+        if(g.y<g.minY||g.y>g.maxY) g.vy*=-1;
+      } else {
+        g.x+=g.vx;
+        if(g.x<g.minX||g.x>g.maxX) g.vx*=-1;
+      }
+
+      const gx=g.x-cameraX;
+      const dy=Math.abs(player.y-g.y);
+      const dx=Math.abs((player.x-cameraX)-gx);
+      if(dx<(player.w+g.w)*0.4 && dy<(player.h+g.h)*0.4) {
+        loseLife();
+      }
+    });
+  }
+
+  // Exit door
+  const ex=exitDoor.x-cameraX;
+  if(player.x-cameraX+player.w*0.3>ex && player.x-cameraX-player.w*0.3<ex+exitDoor.w &&
+     player.y+player.h*0.3>exitDoor.y && player.y-player.h*0.3<exitDoor.y+exitDoor.h) {
+    nextLevel();
+  }
+
+  // Particles & texts
+  particles.forEach(p=>{ p.x+=p.vx; p.y+=p.vy; p.vy+=0.1; p.life-=0.03; });
+  particles=particles.filter(p=>p.life>0);
+  floatingTexts.forEach(t=>{ t.y-=1; t.life-=0.025; });
+  floatingTexts=floatingTexts.filter(t=>t.life>0);
+}
+
+function loseLife() {
+  if(player.invincible>0) return;
+  lives--;
+  playHurt();
+  spawnParticles(player.x-cameraX, player.y, '#ff4400', 12);
+  updateHUD();
+  if(lives<=0) { endGame(); return; }
+  player.invincible=120;
+  player.x=W*0.15+cameraX;
+  player.y=H*0.3;
+  player.vx=0; player.vy=0;
+}
+
+function nextLevel() {
+  playExit();
+  level++;
+  score+=level*50;
+  particles=[]; floatingTexts=[];
+  generateLevel(level);
+  spawnPlayer();
+  updateHUD();
+  spawnText(W/2, H/2, `LEVEL ${level}! 👻`, '#cc88ff');
+}
+
+function endGame() {
+  gameRunning=false;
+  cancelAnimationFrame(raf);
+  overlay.innerHTML=`
+    <div style="font-size:64px">💀</div>
+    <h1 style="color:#cc88ff;text-shadow:0 0 20px #cc88ff">THE HOUSE<br>GOT YOU</h1>
+    <p class="big" style="font-size:clamp(16px,5vw,24px);color:#ffdd00;text-shadow:0 0 12px #ffdd00">${score} SOULS</p>
+    <p style="color:#ffffff55">LEVEL ${level} — ${score>=200?'GHOST HUNTER 👻':score>=100?'BRAVE SOUL 💪':'HAUNTED 😱'}</p>
+    <button class="start-btn" onclick="startGame()">TRY AGAIN</button>
+  `;
+  overlay.style.display='flex';
+}
+
+function spawnParticles(x,y,col,n=8) {
+  for(let i=0;i<n;i++) {
+    const a=Math.random()*Math.PI*2, s=Math.random()*4+1;
+    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,life:1,col,r:Math.random()*3+1});
+  }
+}
+function spawnText(x,y,txt,col) {
+  floatingTexts.push({x,y,txt,col,life:1});
+}
+
+// ── draw ─────────────────────────────────────────
+function drawBG() {
+  // Dark haunted sky
+  const sky=ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#050010');
+  sky.addColorStop(0.5,'#0a0020');
+  sky.addColorStop(1,'#150520');
+  ctx.fillStyle=sky;
+  ctx.fillRect(0,0,W,H);
+
+  // Moon
+  ctx.save();
+  ctx.fillStyle='rgba(255,255,200,0.12)';
+  ctx.shadowColor='rgba(255,255,200,0.3)';
+  ctx.shadowBlur=30;
+  ctx.beginPath(); ctx.arc(W*0.8,H*0.12,W*0.07,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+
+  // Stars
+  for(let i=0;i<25;i++) {
+    const sx=(i*173+frameCount*0.02)%W;
+    const sy=(i*97)%(H*0.6);
+    const b=0.3+0.4*Math.sin(frameCount*0.04+i*1.3);
+    ctx.fillStyle=`rgba(255,255,255,${b})`;
+    ctx.fillRect(sx,sy,1,1);
+  }
+
+  // Haunted house silhouette BG
+  ctx.fillStyle='rgba(10,0,25,0.9)';
+  // House body
+  ctx.fillRect(W*0.05,H*0.3,W*0.18,H*0.58);
+  // Roof
+  ctx.beginPath();
+  ctx.moveTo(W*0.03,H*0.3);
+  ctx.lineTo(W*0.14,H*0.12);
+  ctx.lineTo(W*0.25,H*0.3);
+  ctx.fill();
+  // Tower
+  ctx.fillRect(W*0.55,H*0.35,W*0.1,H*0.53);
+  ctx.beginPath();
+  ctx.moveTo(W*0.53,H*0.35);
+  ctx.lineTo(W*0.6,H*0.18);
+  ctx.lineTo(W*0.67,H*0.35);
+  ctx.fill();
+  // Windows (glowing)
+  ctx.fillStyle='rgba(255,200,0,0.08)';
+  ctx.fillRect(W*0.09,H*0.38,W*0.04,W*0.04);
+  ctx.fillRect(W*0.16,H*0.38,W*0.04,W*0.04);
+  ctx.fillRect(W*0.57,H*0.42,W*0.04,W*0.04);
+
+  // Fog at bottom
+  const fog=ctx.createLinearGradient(0,H*0.75,0,H);
+  fog.addColorStop(0,'rgba(30,0,50,0)');
+  fog.addColorStop(1,'rgba(30,0,50,0.7)');
+  ctx.fillStyle=fog;
+  ctx.fillRect(0,H*0.75,W,H*0.25);
+
+  // Bats flying
+  for(let i=0;i<3;i++) {
+    const bx=(frameCount*1.2+i*180)%W;
+    const by=H*0.1+Math.sin(frameCount*0.06+i)*H*0.05;
+    ctx.font=`${W*0.04}px serif`;
+    ctx.textAlign='center';
+    ctx.fillStyle='rgba(100,0,150,0.6)';
+    ctx.fillText('🦇',bx,by);
+  }
+}
+
+function drawPlatform(p) {
+  const px=p.x-cameraX;
+  if(px+p.w<0||px>W) return;
+
+  // Platform body
+  const grad=ctx.createLinearGradient(px,p.y,px,p.y+p.h);
+  grad.addColorStop(0, p.type==='ground'?'#2a0040':'#1a0030');
+  grad.addColorStop(1,'#0a0015');
+  ctx.fillStyle=grad;
+  ctx.fillRect(px,p.y,p.w,p.h);
+
+  // Top edge glow
+  ctx.strokeStyle=p.type==='ground'?'#6600aa':'#440088';
+  ctx.lineWidth=2;
+  ctx.shadowColor=p.type==='ground'?'#6600aa':'#440088';
+  ctx.shadowBlur=6;
+  ctx.beginPath(); ctx.moveTo(px,p.y); ctx.lineTo(px+p.w,p.y); ctx.stroke();
+  ctx.shadowBlur=0;
+
+  // Brick texture
+  ctx.strokeStyle='rgba(100,0,150,0.2)';
+  ctx.lineWidth=1;
+  const brickH=p.h*0.5;
+  for(let bx=px;bx<px+p.w;bx+=W*0.06) {
+    ctx.beginPath(); ctx.moveTo(bx,p.y); ctx.lineTo(bx,p.y+p.h); ctx.stroke();
+  }
+}
+
+function drawSoul(s) {
+  if(s.collected) return;
+  const sx=s.x-cameraX;
+  if(sx<-20||sx>W+20) return;
+  const by=s.y+Math.sin(s.bob)*6;
+
+  ctx.save();
+  ctx.shadowColor='#ffdd00';
+  ctx.shadowBlur=15;
+  ctx.font=`${W*0.06}px serif`;
+  ctx.textAlign='center';
+  ctx.fillText('✨',sx,by);
+  ctx.restore();
+}
+
+function drawGhost(g) {
+  const gx=g.x-cameraX;
+  if(gx<-50||gx>W+50) return;
+  const by=g.y+Math.sin(g.bob)*5;
+
+  ctx.save();
+  ctx.shadowColor='rgba(200,150,255,0.8)';
+  ctx.shadowBlur=15;
+  ctx.font=`${g.w*1.4}px serif`;
+  ctx.textAlign='center';
+  ctx.fillText('👻',gx,by);
+  ctx.restore();
+}
+
+function drawPlayer() {
+  const flash=player.invincible>0&&Math.floor(player.invincible/6)%2===0;
+  if(flash) return;
+
+  const px=player.x-cameraX;
+  ctx.save();
+  ctx.shadowColor='#cc88ff';
+  ctx.shadowBlur=12;
+  ctx.font=`${player.w*1.6}px serif`;
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillText('🧙',px,player.y);
+  ctx.restore();
+}
+
+function drawExit() {
+  const ex=exitDoor.x-cameraX;
+  if(ex<-50||ex>W+50) return;
+
+  // Door glow
+  ctx.save();
+  ctx.shadowColor='#00ffaa';
+  ctx.shadowBlur=20+Math.sin(frameCount*0.1)*8;
+  // Door frame
+  ctx.strokeStyle='#00ffaa';
+  ctx.lineWidth=3;
+  ctx.strokeRect(ex,exitDoor.y,exitDoor.w,exitDoor.h);
+  // Door fill
+  ctx.fillStyle='rgba(0,255,170,0.1)';
+  ctx.fillRect(ex,exitDoor.y,exitDoor.w,exitDoor.h);
+  // Exit text
+  ctx.font=`${W*0.055}px serif`;
+  ctx.textAlign='center';
+  ctx.fillText('🚪',ex+exitDoor.w/2,exitDoor.y+exitDoor.h*0.5);
+  ctx.restore();
+}
+
+function loop() {
+  if(gameRunning) update();
+
+  // Draw
+  drawBG();
+  platforms.forEach(p=>drawPlatform(p));
+  souls.forEach(s=>drawSoul(s));
+  drawExit();
+  ghosts.forEach(g=>drawGhost(g));
+  if(gameRunning||!player.dead) drawPlayer();
+
+  // Particles
+  particles.forEach(p=>{
+    ctx.save(); ctx.globalAlpha=p.life;
+    ctx.fillStyle=p.col; ctx.shadowColor=p.col; ctx.shadowBlur=8;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.r*p.life,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  });
+
+  // Floating texts
+  floatingTexts.forEach(t=>{
+    ctx.save(); ctx.globalAlpha=t.life;
+    ctx.fillStyle=t.col; ctx.shadowColor=t.col; ctx.shadowBlur=10;
+    ctx.font=`bold ${W*0.05}px Fredoka One`;
+    ctx.textAlign='center'; ctx.fillText(t.txt,t.x,t.y);
+    ctx.restore();
+  });
+
+  raf=requestAnimationFrame(loop);
+}
+
+// ── controls ─────────────────────────────────────
+function doJump() {
+  if(!gameRunning) return;
+  if(player.jumps<player.maxJumps) {
+    player.vy=-H*0.055;
+    player.jumps++;
+  }
+}
+
+function setupBtn(id, key) {
+  const btn=document.getElementById(id);
+  btn.addEventListener('touchstart',e=>{ e.preventDefault(); keys[key]=true; if(key==='jump') doJump(); btn.classList.add('pressed'); },{passive:false});
+  btn.addEventListener('touchend',e=>{ e.preventDefault(); keys[key]=false; btn.classList.remove('pressed'); },{passive:false});
+  btn.addEventListener('mousedown',()=>{ keys[key]=true; if(key==='jump') doJump(); btn.classList.add('pressed'); });
+  btn.addEventListener('mouseup',()=>{ keys[key]=false; btn.classList.remove('pressed'); });
+  btn.addEventListener('mouseleave',()=>{ keys[key]=false; btn.classList.remove('pressed'); });
+}
+
+setupBtn('btnL','left');
+setupBtn('btnR','right');
+setupBtn('btnJ','jump');
+
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft') keys.left=true;
+  if(e.key==='ArrowRight') keys.right=true;
+  if(e.key==='ArrowUp'||e.key===' ') { doJump(); e.preventDefault(); }
+});
+document.addEventListener('keyup',e=>{
+  if(e.key==='ArrowLeft') keys.left=false;
+  if(e.key==='ArrowRight') keys.right=false;
+});
+
+window.addEventListener('resize',resize);
+resize();
+ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H||300);
+</script>
+</body>
+</html>
